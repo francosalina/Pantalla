@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Simulador Aeronáutico - Panel</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      /* Global */
+      body {
+        background: radial-gradient(circle at 50% 10%, #071122, #000);
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+          Roboto, 'Helvetica Neue', Arial;
+        color: #e6f6ff;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+
+      .glass {
+        background: rgba(10, 20, 30, 0.72);
+        backdrop-filter: blur(8px);
+        border: 1px solid rgba(255, 255, 255, 0.04);
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6),
+          inset 0 1px 0 rgba(255, 255, 255, 0.02);
+      }
+
+      /* Buttons */
+      .btn-primary {
+        background: linear-gradient(135deg, #004773, #007abf);
+        transition: all 0.2s ease;
+        color: white;
+      }
+      .btn-primary:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 8px 20px rgba(0, 191, 255, 0.14);
+      }
+
+      /* Instrument frame style (reusable) */
+      .instrument-frame {
+        width: 420px;
+        height: 420px;
+        border-radius: 20px;
+        background: linear-gradient(180deg, #0a0f12, #061019);
+        display: grid;
+        place-items: center;
+        padding: 14px;
+        position: relative;
+        overflow: visible;
+      }
+
+      /* Canvas contained */
+      canvas.ai-canvas {
+        border-radius: 12px;
+        background: transparent;
+        display: block;
+      }
+
+      /* Fixed aircraft symbol and bank pointer reuse */
+      .fixed-aircraft {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        bottom: 34%;
+        z-index: 40;
+        pointer-events: none;
+      }
+      .bank-pointer {
+        position: absolute;
+        top: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 0;
+        height: 0;
+        border-left: 8px solid transparent;
+        border-right: 8px solid transparent;
+        border-bottom: 12px solid #ffd97a;
+        z-index: 60;
+        filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+      }
+
+      /* Controls */
+      input[type='range'] {
+        -webkit-appearance: none;
+        appearance: none;
+        height: 8px;
+        background: linear-gradient(90deg, #083e61, #0f7db8);
+        border-radius: 999px;
+        outline: none;
+      }
+      input[type='range']::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 18px;
+        height: 18px;
+        background: #fff;
+        border-radius: 50%;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+        border: 2px solid rgba(0, 0, 0, 0.18);
+      }
+
+      /* Responsive tweaks */
+      @media (max-width: 900px) {
+        .instrument-frame {
+          width: 320px;
+          height: 320px;
+        }
+      }
+    </style>
+  </head>
+  <body class="min-h-screen flex items-center justify-center p-6">
+    <div class="w-full max-w-6xl">
+      <header class="text-center mb-8">
+        <h1 class="text-4xl font-bold text-cyan-300">
+          Simulador de Instrumentos Aeronáuticos
+        </h1>
+        <p class="text-gray-400 mt-1">
+          Seleccioná categoría → instrumento → ver simulación
+        </p>
+      </header>
+
+      <main class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Left column: Navegación (categorías e instrumentos) -->
+        <aside class="col-span-1 glass rounded-2xl p-6 h-full">
+          <section id="selector-categorias" class="mb-6">
+            <h2 class="text-lg font-semibold text-cyan-200 mb-3">Categorías</h2>
+            <div class="grid grid-cols-1 gap-3">
+              <button
+                class="btn-primary rounded-lg px-4 py-3 text-left"
+                onclick="seleccionarCategoria('motor')"
+              >
+                <div class="font-semibold">Motor</div>
+                <div class="text-xs text-gray-300">
+                  Instrumentos de propulsión y sistema motor
+                </div>
+              </button>
+              <button
+                class="btn-primary rounded-lg px-4 py-3 text-left"
+                onclick="seleccionarCategoria('navegacion')"
+              >
+                <div class="font-semibold">Navegación</div>
+                <div class="text-xs text-gray-300">
+                  Radioayudas, GPS, navegación
+                </div>
+              </button>
+              <button
+                class="btn-primary rounded-lg px-4 py-3 text-left"
+                onclick="seleccionarCategoria('vuelo')"
+              >
+                <div class="font-semibold">Control de Vuelo</div>
+                <div class="text-xs text-gray-300">
+                  Horizonte, altímetro, velocímetro, etc.
+                </div>
+              </button>
+            </div>
+          </section>
+
+          <section id="selector-instrumentos" class="hidden">
+            <h2 class="text-lg font-semibold text-cyan-200 mb-3">
+              Instrumentos
+            </h2>
+            <div
+              id="listaInstrumentos"
+              class="grid grid-cols-1 gap-2 max-h-64 overflow-auto pr-2"
+            ></div>
+            <div class="mt-4 flex gap-2">
+              <button
+                class="bg-gray-700 hover:bg-gray-600 rounded-md px-3 py-2 text-sm"
+                onclick="volverCategorias()"
+              >
+                Volver
+              </button>
+              <button
+                id="volverPanelBtn"
+                class="bg-gray-700 hover:bg-gray-600 rounded-md px-3 py-2 text-sm hidden"
+                onclick="volverPanel()"
+              >
+                Panel
+              </button>
+            </div>
+          </section>
+
+          <section class="mt-6 text-sm text-gray-400">
+            <div>
+              <strong>Nota:</strong> Si seleccionás
+              <em>Horizonte Artificial</em> se mostrará la simulación real
+              (sliders para pitch/roll).
+            </div>
+          </section>
+        </aside>
+
+        <!-- Middle column: Área de simulación / preview -->
+        <section id="panel-simulacion" class="col-span-2 glass rounded-2xl p-6">
+          <div
+            id="cabecera-simulacion"
+            class="flex items-center justify-between mb-4"
+          >
+            <div>
+              <h2 id="tituloSim" class="text-2xl font-semibold text-cyan-200">
+                Panel principal
+              </h2>
+              <div id="subtituloSim" class="text-sm text-gray-300">
+                Seleccioná una categoría y un instrumento a la izquierda
+              </div>
+            </div>
+            <div class="text-right">
+              <div class="text-xs text-gray-400">
+                Proyecto Aeronáutico · Simulador
+              </div>
+              <div class="text-xs text-gray-400">Versión demo</div>
+            </div>
+          </div>
+
+          <div
+            id="contenidoSim"
+            class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start"
+          >
+            <!-- Place for instrument rendering (left) -->
+            <div id="renderArea" class="flex items-center justify-center">
+              <!-- Default placeholder -->
+              <div
+                id="placeholder"
+                class="w-full max-w-md glass rounded-xl p-8 text-center"
+              >
+                <div class="text-gray-300">
+                  No hay instrumento seleccionado.
+                </div>
+                <div class="text-sm text-gray-400 mt-2">
+                  Seleccioná uno a la izquierda para ver la simulación.
+                </div>
+              </div>
+
+              <!-- Attitude Indicator container (hidden until selected) -->
+              <div id="aiContainer" class="hidden flex flex-col items-center">
+                <div class="instrument-frame glass">
+                  <div
+                    class="instrument-bezel"
+                    style="
+                      width: 100%;
+                      height: 100%;
+                      border-radius: 14px;
+                      position: relative;
+                      overflow: visible;
+                    "
+                  >
+                    <canvas
+                      id="aiCanvas"
+                      class="ai-canvas"
+                      width="360"
+                      height="360"
+                      style="z-index: 10"
+                    ></canvas>
+
+                    <div
+                      class="bank-scale"
+                      style="
+                        position: absolute;
+                        top: 6px;
+                        left: 50%;
+                        transform: translateX(-50%);
+                        width: 84%;
+                        height: 56px;
+                        pointer-events: none;
+                        z-index: 45;
+                      "
+                    >
+                      <svg viewBox="0 0 600 80" width="100%">
+                        <g transform="translate(300,40)">
+                          <path
+                            d="M-220,20 A220,220 0 0,1 220,20"
+                            fill="none"
+                            stroke="rgba(255,255,255,0.06)"
+                            stroke-width="2"
+                          ></path>
+                          <g
+                            id="bankTicks"
+                            fill="none"
+                            stroke="#9fd6ff"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                          ></g>
+                        </g>
+                      </svg>
+                    </div>
+
+                    <div class="fixed-aircraft" aria-hidden="true">
+                      <!-- mini aircraft svg -->
+                      <svg
+                        width="140"
+                        height="48"
+                        viewBox="0 0 280 96"
+                        fill="none"
+                        xmlns="http://www.w3.org/2000/svg"
+                      >
+                        <path
+                          d="M12 48 L72 48 L96 36 L108 36 L108 60 L96 60 L72 48 L12 48 Z"
+                          fill="#ffd97a"
+                        />
+                        <rect
+                          x="138"
+                          y="42"
+                          width="24"
+                          height="12"
+                          rx="2"
+                          fill="#ffd97a"
+                        />
+                        <path
+                          d="M268 48 L208 48 L184 36 L172 36 L172 60 L184 60 L208 48 L268 48 Z"
+                          fill="#ffd97a"
+                        />
+                        <circle cx="172" cy="48" r="3" fill="#000" />
+                      </svg>
+                    </div>
+
+                    <div
+                      class="bank-pointer"
+                      aria-hidden="true"
+                      style="z-index: 60"
+                    ></div>
+                  </div>
+                </div>
+
+                <!-- Controls under the instrument -->
+                <div class="w-full max-w-md mt-4 glass rounded-lg p-4">
+                  <div class="mb-3">
+                    <label class="block text-sm text-gray-200 mb-2"
+                      >Pitch:
+                      <span id="pitchVal" class="font-mono text-cyan-200"
+                        >0°</span
+                      ></label
+                    >
+                    <input
+                      id="pitchRange"
+                      type="range"
+                      min="-30"
+                      max="30"
+                      step="0.1"
+                      value="0"
+                    />
+                    <div
+                      class="flex justify-between text-xs text-gray-400 mt-2"
+                    >
+                      <span>-30°</span><span>0°</span><span>+30°</span>
+                    </div>
+                  </div>
+                  <div class="mb-3">
+                    <label class="block text-sm text-gray-200 mb-2"
+                      >Roll:
+                      <span id="rollVal" class="font-mono text-cyan-200"
+                        >0°</span
+                      ></label
+                    >
+                    <input
+                      id="rollRange"
+                      type="range"
+                      min="-180"
+                      max="180"
+                      step="0.1"
+                      value="0"
+                    />
+                    <div
+                      class="flex justify-between text-xs text-gray-400 mt-2"
+                    >
+                      <span>-180°</span><span>0°</span><span>+180°</span>
+                    </div>
+                  </div>
+                  <div class="flex gap-2">
+                    <button
+                      id="resetBtn"
+                      class="btn-primary rounded-md px-3 py-2 text-sm"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      id="demoTiltBtn"
+                      class="bg-gray-700 rounded-md px-3 py-2 text-sm"
+                    >
+                      Demo movimiento
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Info / placeholder for other instrument details -->
+            <div id="detalleArea" class="flex flex-col gap-4">
+              <div id="detallePlaceholder" class="glass rounded-lg p-4">
+                <h3
+                  id="detalleTitulo"
+                  class="text-lg font-semibold text-cyan-200"
+                >
+                  Información del Instrumento
+                </h3>
+                <p id="detalleDesc" class="text-sm text-gray-300 mt-2">
+                  Seleccione un instrumento para ver más detalles y controles.
+                </p>
+              </div>
+
+              <div class="glass rounded-lg p-4">
+                <h4 class="text-sm font-semibold text-gray-200">
+                  Estado actual
+                </h4>
+                <div class="text-xs text-gray-300 mt-2">
+                  <div>Pitch: <span id="statusPitch">—</span></div>
+                  <div>Roll: <span id="statusRoll">—</span></div>
+                  <div>Instrumento: <span id="statusInstrument">—</span></div>
+                </div>
+              </div>
+
+              <div
+                id="otherInfo"
+                class="glass rounded-lg p-4 text-sm text-gray-300"
+              >
+                <strong>Notas:</strong>
+                <ul class="list-disc ml-5 mt-2">
+                  <li>
+                    La simulación del Horizonte Artificial es interactiva y
+                    suavizada.
+                  </li>
+                  <li>
+                    Otros instrumentos muestran un placeholder para futuras
+                    simulaciones.
+                  </li>
+                  <li>
+                    Puedo integrar controles de mouse/teclado o datos reales más
+                    adelante.
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script>
+      /* ------------------------------
+     Data: instrumentos por categoria
+     ------------------------------ */
+      const instrumentosPorCategoria = {
+        motor: [
+          'Indicador de RPM (Tacómetro)',
+          'Presión de Aceite',
+          'Temperatura de Aceite',
+          'Temperatura de Cilindros (CHT)',
+          'Temperatura de Gases de Escape (EGT)',
+          'Presión del Manifold (MAP)',
+          'Flujo de Combustible',
+          'Nivel de Combustible',
+          'Voltímetro / Amperímetro',
+        ],
+        navegacion: [
+          'Brújula Magnética',
+          'VOR (VHF Omnidirectional Range)',
+          'ADF (Automatic Direction Finder)',
+          'DME (Distance Measuring Equipment)',
+          'GPS / MFD',
+          'HSI (Horizontal Situation Indicator)',
+          'INS / IRS (Sistema Inercial)',
+          'RMI (Radio Magnetic Indicator)',
+          'ILS (Instrument Landing System)',
+        ],
+        vuelo: [
+          'Altímetro',
+          'Anemómetro (Indicador de Velocidad)',
+          'Horizonte Artificial (Attitude Indicator)', // important
+          'Variómetro (Vertical Speed Indicator)',
+          'Coordinador de Giro',
+          'Indicador de Rumbo (Heading Indicator)',
+          'Slip / Skid Indicator',
+          'Flight Director',
+          'ADI + HSI Integrado (EFIS)',
+        ],
+      }
+
+      /* ------------------------------
+     UI elementos
+     ------------------------------ */
+      const selectorCategorias = document.getElementById('selector-categorias')
+      const selectorInstrumentos = document.getElementById(
+        'selector-instrumentos'
+      )
+      const listaInstrumentos = document.getElementById('listaInstrumentos')
+
+      const placeholder = document.getElementById('placeholder')
+      const aiContainer = document.getElementById('aiContainer')
+      const contenidoSim = document.getElementById('contenidoSim')
+
+      const tituloSim = document.getElementById('tituloSim')
+      const subtituloSim = document.getElementById('subtituloSim')
+      const detalleTitulo = document.getElementById('detalleTitulo')
+      const detalleDesc = document.getElementById('detalleDesc')
+
+      const statusInstrument = document.getElementById('statusInstrument')
+      const statusPitch = document.getElementById('statusPitch')
+      const statusRoll = document.getElementById('statusRoll')
+
+      const volverPanelBtn = document.getElementById('volverPanelBtn')
+
+      /* ------------------------------
+     Navegación: categorias -> instrumentos
+     ------------------------------ */
+      let categoriaSeleccionada = null
+      function seleccionarCategoria(cat) {
+        categoriaSeleccionada = cat
+        selectorCategorias.classList.add('hidden')
+        selectorInstrumentos.classList.remove('hidden')
+        listaInstrumentos.innerHTML = ''
+
+        instrumentosPorCategoria[cat].forEach(instr => {
+          const el = document.createElement('button')
+          el.className =
+            'w-full text-left px-3 py-2 rounded-md bg-gradient-to-r from-gray-800 to-gray-900 hover:from-gray-700 hover:to-gray-800'
+          el.style.border = '1px solid rgba(255,255,255,0.03)'
+          el.style.color = '#dbeefc'
+          el.innerHTML = `<div class="font-medium">${instr}</div><div class="text-xs text-gray-400">${categoriaSeleccionada}</div>`
+          el.onclick = () => seleccionarInstrumento(instr)
+          listaInstrumentos.appendChild(el)
+        })
+
+        volverPanelBtn.classList.remove('hidden')
+      }
+
+      function volverCategorias() {
+        selectorInstrumentos.classList.add('hidden')
+        selectorCategorias.classList.remove('hidden')
+        volverPanelBtn.classList.add('hidden')
+      }
+
+      function volverPanel() {
+        // similar to volverCategorias but visible in other context
+        selectorInstrumentos.classList.add('hidden')
+        selectorCategorias.classList.remove('hidden')
+        aiContainer.classList.add('hidden')
+        placeholder.classList.remove('hidden')
+        tituloSim.textContent = 'Panel principal'
+        subtituloSim.textContent =
+          'Seleccioná una categoría y un instrumento a la izquierda'
+        statusInstrument.textContent = '—'
+        statusPitch.textContent = '—'
+        statusRoll.textContent = '—'
+        volverPanelBtn.classList.add('hidden')
+      }
+
+      /* ------------------------------
+     Selección de un instrumento
+     ------------------------------ */
+      function seleccionarInstrumento(nombre) {
+        // Actualiza cabeceras e info
+        tituloSim.textContent = nombre
+        subtituloSim.textContent = `Categoría: ${categoriaSeleccionada}`
+        detalleTitulo.textContent = nombre
+        detalleDesc.textContent = `Simulación para "${nombre}". Si es el Horizonte Artificial, verás la simulación interactiva.`
+
+        statusInstrument.textContent = nombre
+
+        // Mostrar simulación específica si corresponde
+        if (/horizonte artificial|attitude indicator/i.test(nombre)) {
+          placeholder.classList.add('hidden')
+          aiContainer.classList.remove('hidden')
+          initAttitudeIndicator() // inicializa o confirma inicializado
+        } else {
+          // mostrar placeholder para otros instrumentos
+          aiContainer.classList.add('hidden')
+          placeholder.classList.remove('hidden')
+          placeholder.innerHTML = `
+        <div class="text-gray-300 font-semibold mb-2">${nombre}</div>
+        <div class="text-sm text-gray-400">Simulación aún no implementada. Aquí irán controles y el canvas del instrumento.</div>
+      `
+        }
+      }
+
+      /* ------------------------------
+     Attitude Indicator Implementation
+     (integrated from earlier, namespaced)
+     ------------------------------ */
+      // Canvas & controls
+      const canvas = document.getElementById('aiCanvas')
+      const ctx = canvas.getContext('2d')
+      const W = canvas.width,
+        H = canvas.height
+      const cx = W / 2,
+        cy = H / 2
+      const radius = Math.min(W, H) / 2
+
+      const pitchRange = document.getElementById('pitchRange')
+      const rollRange = document.getElementById('rollRange')
+      const pitchVal = document.getElementById('pitchVal')
+      const rollVal = document.getElementById('rollVal')
+      const resetBtn = document.getElementById('resetBtn')
+      const demoTiltBtn = document.getElementById('demoTiltBtn')
+
+      let targetPitch = 0,
+        targetRoll = 0
+      let currentPitch = 0,
+        currentRoll = 0
+      const pitchLimit = 30
+      const pitchScalePxPerDeg = 4.8
+      const smoothing = 0.12
+
+      const skyColor = '#70b8ff'
+      const groundColor = '#7b4c29'
+      const horizonLineColor = '#fff2a6'
+      const ladderColor = '#fff'
+      const minorLadderAlpha = 0.55
+      const majorLadderAlpha = 0.92
+
+      // Bank ticks drawn once
+      ;(function drawBankTicksOnce() {
+        const svgGroup = document.querySelector('#bankTicks')
+        if (!svgGroup) return
+        const ticks = [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]
+        ticks.forEach(ang => {
+          const rad = (Math.PI / 180) * ang
+          const R = 220
+          const inner = R - (ang % 10 === 0 ? 18 : 10)
+          const outer = R
+          const x1 = inner * Math.sin(rad)
+          const y1 = -inner * Math.cos(rad) + 20
+          const x2 = outer * Math.sin(rad)
+          const y2 = -outer * Math.cos(rad) + 20
+          const line = document.createElementNS(
+            'http://www.w3.org/2000/svg',
+            'line'
+          )
+          line.setAttribute('x1', x1)
+          line.setAttribute('y1', y1)
+          line.setAttribute('x2', x2)
+          line.setAttribute('y2', y2)
+          line.setAttribute('stroke-width', ang % 10 === 0 ? 3 : 2)
+          line.setAttribute('stroke-linecap', 'round')
+          line.setAttribute('transform', 'translate(0,0)')
+          svgGroup.appendChild(line)
+
+          if (
+            Math.abs(ang) === 30 ||
+            Math.abs(ang) === 45 ||
+            Math.abs(ang) === 60
+          ) {
+            const tri = document.createElementNS(
+              'http://www.w3.org/2000/svg',
+              'path'
+            )
+            const tx = (R + 12) * Math.sin(rad)
+            const ty = -(R + 12) * Math.cos(rad) + 20
+            const s = 8
+            const triPath = `M ${tx - s} ${ty} L ${tx + s} ${ty} L ${tx} ${
+              ty + (ang > 0 ? 8 : -8)
+            } Z`
+            tri.setAttribute('d', triPath)
+            tri.setAttribute('fill', '#ffd97a')
+            svgGroup.appendChild(tri)
+          }
+        })
+      })()
+
+      function applyClipping() {
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(cx, cy, radius - 6, 0, Math.PI * 2)
+        ctx.closePath()
+        ctx.clip()
+      }
+      function restoreClip() {
+        ctx.restore()
+      }
+
+      function drawHorizon(pitchDeg, rollDeg) {
+        ctx.clearRect(0, 0, W, H)
+        // subtle vignette
+        const g = ctx.createRadialGradient(
+          cx,
+          cy - 30,
+          radius * 0.2,
+          cx,
+          cy,
+          radius * 1.6
+        )
+        g.addColorStop(0, 'rgba(255,255,255,0.02)')
+        g.addColorStop(1, 'rgba(0,0,0,0.45)')
+        ctx.fillStyle = g
+        ctx.fillRect(0, 0, W, H)
+
+        applyClipping()
+
+        const roll = (rollDeg * Math.PI) / 180
+        const yOffset = pitchDeg * pitchScalePxPerDeg
+
+        ctx.save()
+        ctx.translate(cx, cy)
+        ctx.rotate(roll)
+
+        // sky and ground large rects
+        ctx.fillStyle = skyColor
+        ctx.fillRect(-2000, -2000 + yOffset, 4000, 2000)
+        ctx.fillStyle = groundColor
+        ctx.fillRect(-2000, yOffset, 4000, 2000)
+
+        // horizon line
+        ctx.strokeStyle = horizonLineColor
+        ctx.lineWidth = 3
+        ctx.beginPath()
+        ctx.moveTo(-2000, yOffset)
+        ctx.lineTo(2000, yOffset)
+        ctx.stroke()
+
+        // pitch ladder
+        ctx.font = 'bold 14px Inter, sans-serif'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+
+        for (let deg = -90; deg <= 90; deg += 5) {
+          const dy = -deg * pitchScalePxPerDeg + yOffset
+          if (dy < -2000 || dy > 2000) continue
+          const isMajor = deg % 10 === 0
+          const lineLen = isMajor ? 60 : 36
+          const alpha = isMajor ? majorLadderAlpha : minorLadderAlpha
+          ctx.strokeStyle = `rgba(255,255,255,${alpha})`
+          ctx.lineWidth = isMajor ? 3 : 2
+
+          ctx.beginPath()
+          ctx.moveTo(-lineLen - 10, dy)
+          ctx.lineTo(-10, dy)
+          ctx.stroke()
+
+          ctx.beginPath()
+          ctx.moveTo(10, dy)
+          ctx.lineTo(lineLen + 10, dy)
+          ctx.stroke()
+
+          if (isMajor && deg !== 0) {
+            ctx.fillStyle = `rgba(255,255,255,${alpha})`
+            ctx.fillText(Math.abs(deg), -lineLen - 26, dy)
+            ctx.fillText(Math.abs(deg), lineLen + 26, dy)
+          }
+
+          if (deg === 0) {
+            ctx.strokeStyle = horizonLineColor
+            ctx.lineWidth = 3
+            ctx.beginPath()
+            ctx.moveTo(-16, dy)
+            ctx.lineTo(16, dy)
+            ctx.stroke()
+          }
+        }
+
+        ctx.restore()
+        restoreClip()
+
+        // outer ring
+        ctx.beginPath()
+        ctx.arc(cx, cy, radius - 6, 0, Math.PI * 2)
+        ctx.strokeStyle = 'rgba(255,255,255,0.06)'
+        ctx.lineWidth = 4
+        ctx.stroke()
+
+        // small central box
+        ctx.fillStyle = 'rgba(0,0,0,0.25)'
+        ctx.fillRect(cx - 48, cy - 6, 96, 12)
+      }
+
+      function drawFixedOverlay() {
+        ctx.save()
+        ctx.beginPath()
+        ctx.arc(cx, cy, radius - 2, 0, Math.PI * 2)
+        ctx.strokeStyle = 'rgba(255,255,255,0.04)'
+        ctx.lineWidth = 2
+        ctx.stroke()
+        ctx.restore()
+      }
+
+      function animateAI() {
+        const dp = (targetPitch - currentPitch) * smoothing
+        const dr = (targetRoll - currentRoll) * smoothing
+        currentPitch += dp
+        currentRoll += dr
+
+        if (Math.abs(targetPitch - currentPitch) < 0.001)
+          currentPitch = targetPitch
+        if (Math.abs(targetRoll - currentRoll) < 0.001) currentRoll = targetRoll
+
+        drawHorizon(currentPitch, currentRoll)
+        drawFixedOverlay()
+
+        pitchVal.textContent = currentPitch.toFixed(1) + '°'
+        rollVal.textContent = currentRoll.toFixed(1) + '°'
+        statusPitch.textContent = currentPitch.toFixed(1) + '°'
+        statusRoll.textContent = currentRoll.toFixed(1) + '°'
+
+        requestAnimationFrame(animateAI)
+      }
+
+      // Controls events
+      pitchRange.addEventListener('input', e => {
+        targetPitch = Math.max(
+          -pitchLimit,
+          Math.min(pitchLimit, parseFloat(e.target.value))
+        )
+      })
+      rollRange.addEventListener('input', e => {
+        targetRoll = parseFloat(e.target.value)
+      })
+
+      resetBtn.addEventListener('click', () => {
+        pitchRange.value = 0
+        rollRange.value = 0
+        targetPitch = 0
+        targetRoll = 0
+      })
+      demoTiltBtn.addEventListener('click', () => {
+        // small demo animation sequence
+        let seq = [
+          { p: 8, r: 20, t: 1200 },
+          { p: -6, r: -30, t: 1400 },
+          { p: 12, r: 45, t: 1400 },
+          { p: 0, r: 0, t: 1200 },
+        ]
+        let idx = 0
+        function step() {
+          if (idx >= seq.length) return
+          const s = seq[idx++]
+          // tween target over time
+          const steps = Math.round(s.t / 16)
+          const startP = targetPitch,
+            startR = targetRoll
+          let i = 0
+          const iv = setInterval(() => {
+            i++
+            const f = i / steps
+            targetPitch = startP + (s.p - startP) * f
+            targetRoll = startR + (s.r - startR) * f
+            if (i >= steps) {
+              clearInterval(iv)
+              step()
+            }
+          }, 16)
+        }
+        step()
+      })
+
+      // Initialize the AI loop lazily (only when shown)
+      let aiInitialized = false
+      function initAttitudeIndicator() {
+        if (aiInitialized) return
+        aiInitialized = true
+        targetPitch = 0
+        targetRoll = 0
+        currentPitch = 0
+        currentRoll = 0
+        requestAnimationFrame(animateAI)
+      }
+
+      // On load: show categories only
+      ;(function initUI() {
+        selectorInstrumentos.classList.add('hidden')
+        placeholder.classList.remove('hidden')
+        aiContainer.classList.add('hidden')
+      })()
+    </script>
+  </body>
+</html>
